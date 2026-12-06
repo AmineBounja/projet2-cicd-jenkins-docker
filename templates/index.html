@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TaskFlow CI/CD — Flask &amp; Docker</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}" />
+</head>
+<body>
+  <main class="container">
+    <header class="hero card">
+      <div class="hero-top">
+        <div>
+          <p class="eyebrow">Projet 2 · Pipeline CI/CD</p>
+          <h1>TaskFlow CI/CD</h1>
+          <p class="subtitle">
+            Application web Python/Flask conteneurisée avec Docker et automatisée via Jenkins.
+          </p>
+        </div>
+        <div class="health-pill" id="health-pill" aria-live="polite">
+          <span class="dot"></span>
+          <span id="health-text">Vérification...</span>
+        </div>
+      </div>
+
+      <div class="badges">
+        <span class="badge">Version : <strong>{{ app_version }}</strong></span>
+        <span class="badge">Environnement : <strong>{{ app_env }}</strong></span>
+        <span class="badge">Build : <strong>#{{ build_number }}</strong></span>
+      </div>
+    </header>
+
+    <section class="card">
+      <h2>Nouvelle tâche</h2>
+      <form id="task-form" class="task-form">
+        <input
+          type="text"
+          id="task-title"
+          name="title"
+          maxlength="200"
+          placeholder="Ex. : Vérifier le déploiement du conteneur Docker..."
+          required
+        />
+        <button type="submit" class="btn btn-primary">Ajouter</button>
+      </form>
+      <p id="form-error" class="error-msg" hidden></p>
+    </section>
+
+    <section class="card">
+      <div class="list-header">
+        <h2>Liste des tâches</h2>
+        <span class="count-badge" id="task-count">0 tâche</span>
+      </div>
+      <ul id="task-list" class="task-list"></ul>
+      <p id="empty-state" class="empty-state" hidden>
+        Aucune tâche pour le moment. Ajoutez-en une ci-dessus.
+      </p>
+    </section>
+  </main>
+
+  <script>
+    const taskList = document.getElementById("task-list");
+    const taskCount = document.getElementById("task-count");
+    const emptyState = document.getElementById("empty-state");
+    const taskForm = document.getElementById("task-form");
+    const taskTitle = document.getElementById("task-title");
+    const formError = document.getElementById("form-error");
+    const healthPill = document.getElementById("health-pill");
+    const healthText = document.getElementById("health-text");
+
+    async function checkHealth() {
+      try {
+        const res = await fetch("/health");
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const data = await res.json();
+        if (data.status === "ok") {
+          healthPill.classList.add("ok");
+          healthPill.classList.remove("fail");
+          healthText.textContent = "Service opérationnel";
+          return;
+        }
+        throw new Error("Statut inattendu");
+      } catch (err) {
+        healthPill.classList.add("fail");
+        healthPill.classList.remove("ok");
+        healthText.textContent = "Service indisponible";
+      }
+    }
+
+    function renderTasks(tasks) {
+      taskList.innerHTML = "";
+      taskCount.textContent = `${tasks.length} tâche${tasks.length > 1 ? "s" : ""}`;
+      emptyState.hidden = tasks.length > 0;
+
+      for (const task of tasks) {
+        const li = document.createElement("li");
+        li.className = "task-item" + (task.done ? " done" : "");
+
+        const toggleBtn = document.createElement("button");
+        toggleBtn.type = "button";
+        toggleBtn.className = "task-toggle";
+        toggleBtn.textContent = task.done ? "✓" : "";
+        toggleBtn.title = task.done ? "Marquer comme à faire" : "Marquer comme terminée";
+        toggleBtn.addEventListener("click", () => toggleTask(task.id));
+
+        const titleSpan = document.createElement("span");
+        titleSpan.className = "task-title";
+        titleSpan.textContent = task.title;
+
+        const deleteBtn = document.createElement("button");
+        deleteBtn.type = "button";
+        deleteBtn.className = "btn btn-danger";
+        deleteBtn.textContent = "Supprimer";
+        deleteBtn.addEventListener("click", () => deleteTask(task.id));
+
+        li.append(toggleBtn, titleSpan, deleteBtn);
+        taskList.appendChild(li);
+      }
+    }
+
+    async function loadTasks() {
+      const res = await fetch("/api/tasks");
+      const data = await res.json();
+      renderTasks(data.tasks || []);
+    }
+
+    async function toggleTask(id) {
+      await fetch(`/api/tasks/${id}/toggle`, { method: "PATCH" });
+      await loadTasks();
+    }
+
+    async function deleteTask(id) {
+      await fetch(`/api/tasks/${id}`, { method: "DELETE" });
+      await loadTasks();
+    }
+
+    taskForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      formError.hidden = true;
+      const title = taskTitle.value.trim();
+
+      const res = await fetch("/api/tasks", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        formError.textContent = data.error || "Erreur lors de l'ajout.";
+        formError.hidden = false;
+        return;
+      }
+
+      taskTitle.value = "";
+      await loadTasks();
+    });
+
+    checkHealth();
+    loadTasks();
+  </script>
+</body>
+</html>
